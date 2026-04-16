@@ -1,0 +1,530 @@
+##### Open EKS In Console
+Log in to AWS Console.
+
+In the top search bar, type EKS.
+
+Open Elastic Kubernetes Service.
+
+Make sure your region in the top right is the one you want, for example Asia Pacific (Mumbai) ap-south-1.
+
+In the latest console, you will mainly work with Clusters, then inside a cluster you will see sections related to compute, add-ons, access, and observability-style information. AWS also has a newer EKS Dashboard experience for broader cluster visibility.
+
+###### Create The Cluster Role
+Before creating the cluster, AWS usually needs an IAM role for the cluster. In the manual EKS path, you create the required resources so you can see how they connect.
+
+Click-by-click:
+
+In AWS Console search, open IAM.
+
+Left menu -> Roles.
+
+Click Create role.
+
+Trusted entity type -> AWS service.
+
+Use case -> search/select EKS.
+
+Choose the cluster-related EKS service role option.
+
+Click Next.
+
+Attach the recommended EKS cluster policy if the console does not auto-attach it.
+
+Role name: eksClusterRole-demo
+
+Click Create role.
+
+###### Create The EKS Cluster
+Now create the cluster.
+
+Go back to EKS.
+
+Click Add cluster or Create cluster.
+
+Choose Create.
+
+In the cluster creation page, choose the standard EKS cluster option, not Auto Mode, because you specifically want a managed node group learning project. Auto Mode is a different experience.
+
+Now fill the cluster details:
+
+Basic configuration
+Name: demo-eks-cluster
+
+Kubernetes version: choose the default recommended stable version shown in the console.
+
+Cluster IAM role: choose eksClusterRole-demo
+
+Networking
+If the console gives an option to automatically create VPC networking, you can use that for learning. If it asks you to choose an existing VPC, choose one that has:
+
+At least 2 subnets
+
+Subnets across different Availability Zones
+
+Internet connectivity for public access lab work
+
+For a first lab, use easy settings:
+
+Cluster endpoint access: Public and private, or public only if that is the simplest option shown
+
+Security groups: use default generated selections unless your environment requires custom rules
+
+Logging
+If the console shows Control plane logging, you may enable the common categories for learning. This helps you later, though it adds cost. CloudWatch docs also mention control plane logging as an optional step for observability.
+
+Then click:
+
+Next
+
+Review everything
+
+Create
+
+Now wait. EKS cluster creation may take around 10–15 minutes or sometimes more.
+
+###### Create The Managed Node Group
+The cluster control plane alone is not enough. You need worker nodes where Pods actually run. Managed node groups are AWS-managed EC2 node sets and are the best beginner choice.
+
+After cluster status becomes Active:
+
+Open your cluster demo-eks-cluster.
+
+Look for Compute or Node groups section in the cluster page.
+
+Click Add node group or Create node group.
+
+Create node IAM role first if prompted
+Sometimes you need a separate node IAM role.
+
+Click-by-click:
+
+Open IAM -> Roles -> Create role
+
+Trusted entity -> AWS service
+
+Use case -> EC2
+
+Attach policies commonly required for EKS worker nodes, such as worker node, CNI, and container registry read access if the console/manual guide requires them
+
+Role name: eksNodeRole-demo
+
+Create role
+
+Now back to EKS node group creation.
+
+Node group settings
+Name: demo-ng-1
+
+Node IAM role: eksNodeRole-demo
+
+AMI type: Amazon Linux, recommended default
+
+Capacity type: On-Demand for simplicity
+
+Instance type: t3.medium is a common beginner choice if available in your region
+
+Disk size: default or 20 GiB
+
+Desired size: 2
+
+Minimum size: 2
+
+Maximum size: 3
+
+Networking for node group
+Choose the same subnets used by the cluster.
+
+Then click:
+
+Next
+
+Review
+
+Create
+
+Wait until the node group becomes Active.
+
+###### Check Default Add-ons
+EKS automatically installs or manages core add-ons such as Amazon VPC CNI, CoreDNS, and kube-proxy for every cluster. AWS documents these as standard EKS add-ons.
+
+Click-by-click:
+
+Open your cluster.
+
+Go to Add-ons.
+
+Verify you can see:
+
+vpc-cni
+
+coredns
+
+kube-proxy
+
+If you see them healthy, good. Do not change them yet. As a beginner, first understand that these are essential cluster plumbing.
+
+##### Connect kubectl To Your Cluster
+Now we connect your laptop to the cluster.
+
+In your terminal, run:
+
+bash
+aws eks update-kubeconfig --region ap-south-1 --name demo-eks-cluster
+Then test:
+
+bash
+kubectl get nodes
+You should see 2 nodes in Ready state after the node group is active. This confirms your laptop can talk to Kubernetes in EKS.
+
+If you get an auth error, your IAM identity may not have cluster access yet. EKS access combines IAM authentication with Kubernetes authorization.
+
+###### Create A Namespace
+A namespace helps keep your app isolated.
+
+Run:
+
+bash
+kubectl create namespace demo-app
+Check:
+
+bash
+kubectl get ns
+You should see demo-app. Namespaces are standard Kubernetes isolation units and are useful even in small labs.
+
+###### Install The EBS CSI Add-on For Persistent Storage
+For a PVC backed by Amazon EBS, you generally want the EBS CSI driver. AWS documents add-ons as the right place to manage cluster integrations like storage drivers.
+
+Click-by-click:
+
+Go to your EKS cluster.
+
+Open Add-ons.
+
+Click Get more add-ons or Add add-on.
+
+Search for Amazon EBS CSI Driver.
+
+Select it.
+
+Continue.
+
+The console may ask for an IAM permission model. Newer AWS guidance increasingly points toward using managed add-on access patterns and newer identity approaches rather than older ad hoc methods.
+
+If the console offers an option to create or select the needed IAM role automatically, use that. For a beginner, choose the AWS-recommended path shown in the console. Then click Create.
+
+Wait until the add-on status becomes Active.
+
+####### Create A StorageClass If Needed
+Sometimes the EBS CSI add-on already gives you a usable StorageClass, and sometimes you may want to create one yourself. Let us create one explicitly so you understand it clearly.
+
+Create a file named storageclass.yaml:
+
+text
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: demo-ebs-sc
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+Apply it:
+
+bash
+kubectl apply -f storageclass.yaml
+Verify:
+
+bash
+kubectl get storageclass
+You should see demo-ebs-sc. AWS’s sample storage guidance for EKS uses StorageClass plus PVC to dynamically provision EBS volumes.
+
+##### Create The PersistentVolumeClaim
+Now we create a PVC that asks Kubernetes for storage.
+
+Create pvc.yaml:
+
+text
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: demo-pvc
+  namespace: demo-app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: demo-ebs-sc
+  resources:
+    requests:
+      storage: 4Gi
+Apply it:
+
+bash
+kubectl apply -f pvc.yaml
+Check:
+
+bash
+kubectl get pvc -n demo-app
+At first it may stay Pending until a Pod uses it, depending on binding mode. That is normal with WaitForFirstConsumer. AWS’s example storage docs describe this PVC style for dynamic EBS provisioning.
+
+#######  Deploy A Simple Web App That Uses The PVC
+We will use a very simple NGINX-based app and mount the persistent volume into the container so you can prove storage works.
+
+Create deployment.yaml:
+
+text
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-web
+  namespace: demo-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: demo-web
+  template:
+    metadata:
+      labels:
+        app: demo-web
+    spec:
+      containers:
+      - name: web
+        image: nginx:stable
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: app-storage
+          mountPath: /usr/share/nginx/html
+        command: ["/bin/sh"]
+        args:
+          - "-c"
+          - |
+            echo "<h1>Hello from Amazon EKS</h1><p>This page is served from a PVC-backed volume.</p><p>Pod: $(hostname)</p><p>Date: $(date)</p>" > /usr/share/nginx/html/index.html
+            nginx -g 'daemon off;'
+      volumes:
+      - name: app-storage
+        persistentVolumeClaim:
+          claimName: demo-pvc
+Apply it:
+
+bash
+kubectl apply -f deployment.yaml
+Check:
+
+bash
+kubectl get pods -n demo-app
+kubectl get deployment -n demo-app
+Wait until Pods are Running.
+
+Important Note About PVC With 2 Replicas
+Here I need to explain one thing very simply: your PVC uses ReadWriteOnce, which usually means one node can mount the EBS volume at a time. That is normal for EBS-backed storage and is why stateful apps need careful design. AWS’s storage examples also show ReadWriteOnce behavior.
+
+For a beginner demo, this still teaches the concept, but if you hit scheduling or mount limitations with 2 replicas, reduce replicas to 1 temporarily:
+
+bash
+kubectl scale deployment demo-web --replicas=1 -n demo-app
+This is not failure; it is you learning how block storage behaves.
+
+####### Expose The App Using Service Type LoadBalancer
+Now create a Service so AWS provisions an external load balancer.
+
+Create service.yaml:
+
+text
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-web-lb
+  namespace: demo-app
+spec:
+  type: LoadBalancer
+  selector:
+    app: demo-web
+  ports:
+  - port: 80
+    targetPort: 80
+Apply it:
+
+bash
+kubectl apply -f service.yaml
+Check:
+
+bash
+kubectl get svc -n demo-app
+Initially, EXTERNAL-IP may show as pending. Wait a few minutes, then run the command again. A Service of type LoadBalancer is the standard way to expose an app externally in Kubernetes on cloud platforms.
+
+When the external hostname or IP appears, open it in your browser. You should see your web page.
+
+####### Verify Persistent Storage Really Works
+Now let us prove the PVC is real.
+
+Method 1: Change file content from inside the Pod
+Get the Pod name:
+
+bash
+kubectl get pods -n demo-app
+Open a shell:
+
+bash
+kubectl exec -it -n demo-app <pod-name> -- /bin/sh
+Inside the Pod, run:
+
+text
+echo "<h1>Hello from EKS Persistent Storage</h1><p>Updated manually and stored on PVC.</p>" > /usr/share/nginx/html/index.html
+exit
+Refresh the load balancer URL in your browser. You should see the updated page.
+
+Method 2: Restart Pod
+Delete the Pod:
+
+bash
+kubectl delete pod -n demo-app <pod-name>
+A new Pod will be created by the Deployment. Refresh the app. If the content remains, your data persisted through the PVC-backed volume. That is the whole point of persistent storage.
+
+####### Enable CloudWatch Container Insights
+Now we add monitoring. CloudWatch documentation says the high-level process is to set up the Amazon CloudWatch Observability EKS add-on, CloudWatch agent, or AWS Distro for OpenTelemetry; for enhanced observability on EKS, the add-on or CloudWatch agent is required.
+
+Beginner-friendly path
+Use the CloudWatch Observability add-on if the console provides it.
+
+Click-by-click:
+
+Open your EKS cluster.
+
+Go to Add-ons.
+
+Click Get more add-ons or Add add-on.
+
+Search for Amazon CloudWatch Observability.
+
+Select it.
+
+Continue with the AWS-recommended setup shown in the console.
+
+Create the required IAM role if prompted, or let AWS create the recommended access path if the console offers that.
+
+Wait for status Active.
+
+If your console path is slightly different, that is okay; AWS changes UI labels over time, but the target is the same add-on.
+
+######## Generate Some Traffic To See Metrics
+To see monitoring data, hit your app a few times.
+
+Open the app URL in the browser many times, or use:
+
+bash
+for i in {1..50}; do curl -s http://oad-balancer-url> > /dev/null; done
+This creates some traffic so metrics and logs become visible. Container Insights collects observability data from your EKS cluster after setup.
+
+######## View Monitoring In CloudWatch
+Click-by-click:
+
+Open CloudWatch in AWS Console.
+
+Look for Container Insights or the EKS-related observability views.
+
+Open cluster-level views.
+
+Check nodes, Pods, namespaces, and workload metrics if available in your setup.
+
+CloudWatch says Container Insights on EKS can send metrics and logs, and the add-on-based enhanced observability changes how the telemetry is collected and billed.
+
+######## Useful Commands You Will Use Repeatedly
+Run these often:
+
+bash
+kubectl get nodes
+kubectl get pods -A
+kubectl get svc -A
+kubectl get pvc -A
+kubectl get storageclass
+kubectl describe pod <pod-name> -n demo-app
+kubectl logs <pod-name> -n demo-app
+kubectl describe svc demo-web-lb -n demo-app
+These commands help you debug nearly everything in your first EKS project. They show whether nodes are healthy, Pods are running, Services have endpoints, and PVCs are bound.
+
+###### Very Common Problems And Fixes
+Problem: kubectl get nodes shows nothing
+Cause: node group not active yet, or kubeconfig not updated, or access problem. EKS access depends on IAM plus Kubernetes authorization.
+
+Fix:
+
+bash
+aws eks update-kubeconfig --region ap-south-1 --name demo-eks-cluster
+kubectl get nodes
+Problem: Pods stuck in Pending
+Cause: no nodes, wrong resource limits, or PVC waiting for consumer. EBS-backed PVC behavior can delay binding until scheduling.
+
+Fix:
+
+Confirm node group is active.
+
+Check kubectl describe pod.
+
+Check kubectl get pvc -n demo-app.
+
+Problem: Service EXTERNAL-IP pending
+Cause: AWS load balancer still provisioning, subnet tagging or cluster networking issue. A Service of type LoadBalancer needs cloud-side load balancer creation.
+
+Fix:
+
+Wait a few minutes.
+
+Check kubectl describe svc demo-web-lb -n demo-app.
+
+Problem: PVC not binding
+Cause: EBS CSI add-on missing or StorageClass wrong.
+
+Fix:
+
+Confirm EBS CSI add-on is Active.
+
+Confirm provisioner: ebs.csi.aws.com.
+
+Use one replica first if needed.
+
+Problem: CloudWatch metrics not visible
+Cause: observability add-on not installed correctly or not enough time/data yet. CloudWatch setup requires the observability add-on, agent, or ADOT path depending on mode.
+
+Fix:
+
+Verify add-on is active.
+
+Generate traffic.
+
+Wait a few minutes.
+
+Part 21: Files Recap
+You created these YAML files:
+
+storageclass.yaml
+
+pvc.yaml
+
+deployment.yaml
+
+service.yaml
+
+Keep them in one project folder on your laptop. This becomes your first real EKS lab repo.
+
+Part 22: Cleanup So You Don’t Get Charged
+When done, delete app resources:
+
+bash
+kubectl delete -f service.yaml
+kubectl delete -f deployment.yaml
+kubectl delete -f pvc.yaml
+kubectl delete -f storageclass.yaml
+kubectl delete namespace demo-app
+Then in AWS Console:
+
+EKS -> cluster -> delete node group
+
+Delete cluster
+
+Delete any leftover load balancer or EBS volume if still present
+
+Remove CloudWatch add-on if needed
+
+Cleanup is as important as creation in AWS.

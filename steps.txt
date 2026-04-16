@@ -1,0 +1,50 @@
+Do this in order and do not rush:
+
+Create cluster.
+
+Create managed node group.
+
+Connect kubectl.
+
+Check nodes.
+
+Install EBS CSI add-on.
+
+Create StorageClass.
+
+Create PVC.
+
+Deploy app.
+
+Expose with LoadBalancer.
+
+Enable CloudWatch monitoring.
+
+Test persistence.
+
+Clean up
+
+
+EKS cluster = managed Kubernetes brain.
+
+Managed node group = EC2 machines where Pods run.
+
+Deployment = your app replicas.
+
+Service type LoadBalancer = public entry point.
+
+PVC = persistent disk request.
+
+CloudWatch Container Insights = metrics/logs visibility.
+
+
+Useful Commands 
+
+kubectl get nodes
+kubectl get pods -A
+kubectl get svc -A
+kubectl get pvc -A
+kubectl get storageclass
+kubectl describe pod <pod-name> -n demo-app
+kubectl logs <pod-name> -n demo-app
+kubectl describe svc demo-web-lb -n demo-app
